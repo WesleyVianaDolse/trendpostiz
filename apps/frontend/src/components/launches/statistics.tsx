@@ -1,5 +1,5 @@
 import React, { FC, Fragment, useCallback, useMemo, useState } from 'react';
-import useSWR, { useSWRConfig } from 'swr';
+import useSWR from 'swr';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { ChartSocial } from '@gitroom/frontend/components/analytics/chart-social';
@@ -7,12 +7,17 @@ import { Select } from '@gitroom/react/form/select';
 import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
 import { MissingReleaseModal } from '@gitroom/frontend/components/launches/missing-release.modal';
 
-interface AnalyticsData {
-  label: string;
-  data: Array<{ total: number; date: string }>;
-  percentageChange: number;
-  average?: boolean;
-}
+type AnalyticsData = { label: string } & (
+  | {
+      period?: 'range';
+      data: Array<{ total: number; date: string }>;
+      average?: boolean;
+    }
+  | {
+      period: 'lifetime';
+      data: Array<{ total: string; date: string }>;
+    }
+);
 
 export const StatisticsModal: FC<{
   postId: string;
@@ -49,6 +54,9 @@ export const StatisticsModal: FC<{
   );
 
   const isMissing = analyticsData && !Array.isArray(analyticsData) && analyticsData.missing;
+  const hasPeriodMetrics =
+    Array.isArray(analyticsData) &&
+    analyticsData.some((metric: AnalyticsData) => metric.period !== 'lifetime');
 
   const dateOptions = useMemo(() => {
     return [
@@ -61,6 +69,7 @@ export const StatisticsModal: FC<{
   const totals = useMemo(() => {
     if (!analyticsData || !Array.isArray(analyticsData)) return [];
     return analyticsData.map((p: AnalyticsData) => {
+      if (p.period === 'lifetime') return p.data.at(-1)?.total;
       const value =
         (p?.data?.reduce((acc: number, curr: any) => acc + Number(curr.total), 0) || 0) /
         (p.average ? p.data.length : 1);
@@ -90,27 +99,31 @@ export const StatisticsModal: FC<{
                 <h3 className="text-[18px] font-[500]">
                   {t('post_analytics', 'Post Analytics')}
                 </h3>
-                <div className="max-w-[150px]">
-                  <Select
-                    label=""
-                    name="date"
-                    disableForm={true}
-                    hideErrors={true}
-                    value={dateRange}
-                    onChange={(e) => setDateRange(+e.target.value)}
-                  >
-                    {dateOptions.map((option) => (
-                      <option key={option.key} value={option.key}>
-                        {option.value}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
+                {hasPeriodMetrics && (
+                  <div className="max-w-[150px]">
+                    <Select
+                      label=""
+                      name="date"
+                      disableForm={true}
+                      hideErrors={true}
+                      value={dateRange}
+                      onChange={(e) => setDateRange(+e.target.value)}
+                    >
+                      {dateOptions.map((option) => (
+                        <option key={option.key} value={option.key}>
+                          {option.value}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                )}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-[16px]">
                 {analyticsData.map((p: AnalyticsData, index: number) => {
                   const colorVariants = ['purple', 'green', 'blue'] as const;
                   const color = colorVariants[index % colorVariants.length];
+                  const lifetime = p.period === 'lifetime';
+                  const lifetimeViews = lifetime && p.label === 'Views';
                   return (
                     <div key={`analytics-${index}`} className="group">
                       <div className="flex flex-col h-full bg-newTableHeader border border-newTableBorder rounded-[12px] overflow-hidden transition-all duration-200 hover:border-[#612bd3]/50">
@@ -124,15 +137,28 @@ export const StatisticsModal: FC<{
                               }`}
                             />
                             <span className="text-[15px] font-medium text-newTableText">
-                              {p.label}
+                              {lifetimeViews
+                                ? t('youtube_lifetime_views', 'Visualizações acumuladas')
+                                : p.label}
                             </span>
                           </div>
                         </div>
-                        <div className="flex-1 px-[12px] py-[8px]">
-                          <div className="h-[120px] relative">
-                            <ChartSocial data={p.data} color={color} key={`chart-${index}`} />
+                        {lifetime ? (
+                          <p className="flex-1 px-[16px] pb-[8px] text-sm text-textItemBlur">
+                            {lifetimeViews
+                              ? t(
+                                  'youtube_public_views_includes_tv_coviews',
+                                  'Total público desde a publicação, incluindo visualizações compartilhadas na TV.'
+                                )
+                              : t('post_lifetime_total', 'Total desde a publicação.')}
+                          </p>
+                        ) : (
+                          <div className="flex-1 px-[12px] py-[8px]">
+                            <div className="h-[120px] relative">
+                              <ChartSocial data={p.data} color={color} key={`chart-${index}`} />
+                            </div>
                           </div>
-                        </div>
+                        )}
                         <div className="px-[16px] pb-[14px]">
                           <div className="text-[36px] leading-[42px] font-semibold tracking-tight">
                             {totals[index]}

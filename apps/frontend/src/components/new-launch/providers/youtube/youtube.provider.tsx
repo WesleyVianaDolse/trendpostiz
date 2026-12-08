@@ -70,6 +70,17 @@ const YoutubeSettings: FC = () => {
           </option>
         ))}
       </Select>
+      <Select
+        label="Publicidade paga"
+        aria-label="Publicidade paga"
+        {...register('hasPaidProductPlacement', {
+          setValueAs: (value) => (value === '' ? undefined : value),
+        })}
+      >
+        <option value="">Não informar</option>
+        <option value="yes">Sim</option>
+        <option value="no">Não</option>
+      </Select>
       <MediumTags label="Tags" {...register('tags')} />
       <div className="mt-[20px]">
         <Select label="Formato da capa" {...register('thumbnailLayout')}>

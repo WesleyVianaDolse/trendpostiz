@@ -11,6 +11,7 @@ export interface ProviderField {
   key: string;
   label: string;
   type: 'text' | 'select';
+  optional?: boolean;
   placeholder?: string;
   options?: Array<{ value: string; label: string }>;
 }
@@ -136,6 +137,17 @@ export const providerRules: Record<string, ProviderRule> = {
           { value: 'public', label: 'Público' },
           { value: 'private', label: 'Privado' },
           { value: 'unlisted', label: 'Não listado' },
+        ],
+      },
+      {
+        key: 'hasPaidProductPlacement',
+        label: 'Publicidade paga',
+        type: 'select',
+        optional: true,
+        options: [
+          { value: '', label: 'Não informar' },
+          { value: 'yes', label: 'Sim' },
+          { value: 'no', label: 'Não' },
         ],
       },
     ],
@@ -310,11 +322,16 @@ function validateProviderSettings(
     case 'instagram':
     case 'instagram-standalone':
       return ['post', 'story'].includes(String(settings.post_type || ''));
-    case 'youtube':
+    case 'youtube': {
+      const declaration = settings.hasPaidProductPlacement;
       return (
         String(settings.title || '').trim().length >= 2 &&
-        ['public', 'private', 'unlisted'].includes(String(settings.type || ''))
+        ['public', 'private', 'unlisted'].includes(String(settings.type || '')) &&
+        (declaration === undefined ||
+          declaration === 'yes' ||
+          declaration === 'no')
       );
+    }
     case 'tiktok': {
       const method = String(settings.content_posting_method || '');
       const validBase =

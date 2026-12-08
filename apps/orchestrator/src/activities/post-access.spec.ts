@@ -1,4 +1,5 @@
 import { PostActivity } from './post.activity';
+import { Context } from '@temporalio/activity';
 jest.mock('nestjs-temporal-core', () => ({
   Activity: () => () => {},
   ActivityMethod: () => () => {},
@@ -56,6 +57,7 @@ describe('publication execution suspension', () => {
     },
   ] as any;
   let access: any, provider: any, postService: any, activity: PostActivity;
+  const publishYoutube = jest.fn();
   beforeEach(() => {
     access = { canPublishPosts: jest.fn().mockResolvedValue(true) };
     provider = {
@@ -78,7 +80,8 @@ describe('publication execution suspension', () => {
         client: { getRawClient: () => ({ workflow: { start: jest.fn() } }) },
       } as any,
       { getSubscription: jest.fn().mockResolvedValue({}) } as any,
-      access
+      access,
+      { publish: publishYoutube } as any
     );
   });
   it('does not publish a job already in Temporal when its organization is suspended', async () => {
@@ -112,4 +115,37 @@ describe('publication execution suspension', () => {
     expect(provider.post).toHaveBeenCalledTimes(1);
     expect(provider.comment).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['yes', 'no', undefined] as const)(
+    'passes persisted YouTube declaration %s to the publication service',
+    async (declaration) => {
+      const context = jest.spyOn(Context, 'current').mockReturnValue({
+        info: { workflowExecution: { workflowId: 'post_post' } },
+      } as any);
+      const stored = {
+        title: 'Video',
+        hasPaidProductPlacement: declaration,
+      };
+      const youtubePosts = [{ ...posts[0], settings: JSON.stringify(stored) }];
+      postService.updateTags.mockResolvedValue(youtubePosts);
+      try {
+        await activity.postSocial(
+          { ...integration, providerIdentifier: 'youtube' },
+          youtubePosts
+        );
+        expect(publishYoutube).toHaveBeenLastCalledWith(
+          expect.objectContaining({ providerIdentifier: 'youtube' }),
+          [
+            expect.objectContaining({
+              settings: JSON.parse(youtubePosts[0].settings),
+            }),
+          ],
+          'post_post'
+        );
+        expect(provider.post).not.toHaveBeenCalled();
+      } finally {
+        context.mockRestore();
+      }
+    }
+  );
 });

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PostsRepository } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.repository';
 import { CreatePostDto } from '@gitroom/nestjs-libraries/dtos/posts/create.post.dto';
+import { isYoutubePaidProductPlacement } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/youtube.settings.dto';
 import dayjs from 'dayjs';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import {
@@ -267,6 +268,20 @@ export class PostsService {
             throw new BadRequestException(
               `Integration with id ${post.integration.id} not found`
             );
+          }
+
+          // The shared post DTO skips nested settings validation for drafts.
+          if (integration.providerIdentifier === 'youtube') {
+            const declaration = (post.settings as Record<string, unknown>)
+              ?.hasPaidProductPlacement;
+            if (
+              declaration !== undefined &&
+              !isYoutubePaidProductPlacement(declaration)
+            ) {
+              throw new BadRequestException(
+                'YouTube hasPaidProductPlacement must be yes or no when provided.'
+              );
+            }
           }
 
           return {

@@ -335,7 +335,9 @@ export function ProviderSettings({
                             onChange(
                               integration.id,
                               field.key,
-                              event.target.value
+                              field.optional && event.target.value === ''
+                                ? undefined
+                                : event.target.value
                             )
                           }
                           className="mt-2 min-h-12 w-full rounded-xl border border-newTableBorder bg-newTableHeader px-3 text-sm text-newTextColor outline-none focus:border-btnPrimary"

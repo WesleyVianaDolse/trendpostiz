@@ -30,7 +30,14 @@ import {
   MAX_YOUTUBE_THUMBNAIL_SIZE,
 } from '../new-launch/providers/youtube/youtube.thumbnail';
 import { buildPostPayload } from '@gitroom/frontend/features/publisher/model/build-post-payload';
-import { buildScheduledEditPayload } from '@gitroom/frontend/features/publisher/scheduled/scheduled-api';
+import {
+  buildScheduledEditPayload,
+  parseScheduledDetail,
+} from '@gitroom/frontend/features/publisher/scheduled/scheduled-api';
+import {
+  getDefaultProviderSettings,
+  validatePublisherForm,
+} from '@gitroom/frontend/features/publisher/model/provider-rules';
 
 const integration = {
   id: 'youtube-account',
@@ -38,8 +45,12 @@ const integration = {
   name: 'Channel',
 };
 const changes = jest.fn();
-function Settings() {
-  const [settings, setSettings] = useState({ type: 'private', title: 'Title' });
+function Settings({ declaration }: { declaration?: 'yes' | 'no' }) {
+  const [settings, setSettings] = useState({
+    type: 'private',
+    title: 'Title',
+    hasPaidProductPlacement: declaration,
+  });
   return (
     <ProviderSettings
       integrations={[integration]}
@@ -84,6 +95,7 @@ describe('YouTube covers in Publisher', () => {
       const settings = {
         title: 'Title',
         type: 'private',
+        hasPaidProductPlacement: mode === 'now' ? 'yes' : 'no',
         thumbnailLayout: 'short',
         thumbnail: { id: 'cover', path: 'https://cdn.example/cover.png' },
       };
@@ -156,5 +168,114 @@ describe('YouTube covers in Publisher', () => {
     await expect(
       validateYoutubeThumbnail({ size: MAX_YOUTUBE_THUMBNAIL_SIZE + 1 } as Blob)
     ).rejects.toThrow('50 MB');
+  });
+});
+
+describe('YouTube paid product placement in Publisher', () => {
+  beforeEach(() => changes.mockClear());
+
+  it('accepts both choices and clears the declaration back to undefined', () => {
+    render(<Settings />);
+    const field = screen.getByRole('combobox', {
+      name: 'Publicidade paga',
+    }) as HTMLSelectElement;
+    expect(field.value).toBe('');
+    expect(getDefaultProviderSettings('youtube')).not.toHaveProperty(
+      'hasPaidProductPlacement'
+    );
+    for (const value of ['yes', 'no', '']) {
+      fireEvent.change(field, { target: { value } });
+      expect(changes).toHaveBeenLastCalledWith(
+        integration.id,
+        'hasPaidProductPlacement',
+        value || undefined
+      );
+    }
+  });
+
+  it.each(['yes', 'no', undefined] as const)(
+    'reopens a scheduled post with %s and retains or clears the setting on edit',
+    (declaration) => {
+      const detail = parseScheduledDetail({
+        group: 'group',
+        integration: integration.id,
+        settings: JSON.parse(
+          JSON.stringify({
+            title: 'Title',
+            type: 'unlisted',
+            hasPaidProductPlacement: declaration,
+          })
+        ),
+        posts: [
+          {
+            id: 'post',
+            group: 'group',
+            state: 'QUEUE',
+            content: 'Description',
+            delay: 0,
+            publishDate: '2030-01-01T10:00:00Z',
+          },
+        ],
+      });
+      render(
+        <Settings
+          declaration={
+            detail.settings.hasPaidProductPlacement as 'yes' | 'no' | undefined
+          }
+        />
+      );
+      expect(
+        (
+          screen.getByRole('combobox', {
+            name: 'Publicidade paga',
+          }) as HTMLSelectElement
+        ).value
+      ).toBe(declaration || '');
+      const edit = buildScheduledEditPayload(
+        detail,
+        { post: 'Edited' },
+        detail.settings
+      );
+      expect(edit.posts[0].settings.hasPaidProductPlacement).toBe(declaration);
+      expect(edit.posts[0].group).toBe('group');
+      expect(edit.posts[0].value[0].id).toBe('post');
+      const cleared = buildScheduledEditPayload(
+        detail,
+        { post: 'Edited' },
+        { ...detail.settings, hasPaidProductPlacement: undefined }
+      );
+      expect(JSON.stringify(cleared.posts[0].settings)).not.toContain(
+        'hasPaidProductPlacement'
+      );
+    }
+  );
+
+  it('rejects an invalid declaration and keeps the field out of other providers', () => {
+    const errors = validatePublisherForm({
+      mode: 'now',
+      selectedIntegrations: [integration],
+      content: 'Description',
+      scheduleDate: '',
+      scheduleTime: '',
+      media: [{ id: 'video', path: 'https://cdn.example/video.mp4' }],
+      settingsByIntegration: {
+        [integration.id]: {
+          title: 'Title',
+          type: 'public',
+          hasPaidProductPlacement: 'maybe',
+        },
+      },
+    });
+    expect(errors.settings).toBeTruthy();
+    render(
+      <ProviderSettings
+        integrations={[{ ...integration, identifier: 'facebook' }]}
+        settingsByIntegration={{}}
+        onChange={changes}
+      />
+    );
+    expect(
+      screen.queryByRole('combobox', { name: 'Publicidade paga' })
+    ).toBeNull();
   });
 });

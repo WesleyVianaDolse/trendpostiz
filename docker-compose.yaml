@@ -17,6 +17,8 @@ services:
         pm2 start pnpm --name frontend -- start &&
         cd /app/apps/backend &&
         PORT=3000 pm2 start node --name backend -- --experimental-require-module ./dist/apps/backend/src/main.js &&
+        (pm2 start /app/scripts/orchestrator-watchdog.cjs --name orchestrator-watchdog --cwd /app --restart-delay=10000 ||
+          echo "Failed to start orchestrator-watchdog" >&2) &&
         pm2 logs
       '
 
@@ -42,6 +44,7 @@ services:
       REDIS_URL: "redis://postiz-redis:6379"
       BACKEND_INTERNAL_URL: "http://localhost:3000"
       TEMPORAL_ADDRESS: "postiz-temporal:7233"
+      ORCHESTRATOR_WATCHDOG_WEBHOOK_URL: "${ORCHESTRATOR_WATCHDOG_WEBHOOK_URL:-}"
       # Enable only after reconciling old QUEUE records posted manually.
       RUN_CRON: "${RUN_CRON:-false}"
       IS_GENERAL: "true"

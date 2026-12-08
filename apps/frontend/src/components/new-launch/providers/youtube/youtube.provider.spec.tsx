@@ -54,13 +54,22 @@ import YoutubeSettings from './youtube.provider';
 
 const submit = jest.fn();
 
-function Form({ audience }: { audience?: 'yes' | 'no' }) {
+function Form({
+  audience,
+  declaration,
+}: {
+  audience?: 'yes' | 'no';
+  declaration?: 'yes' | 'no';
+}) {
   const form = useForm({
     resolver: classValidatorResolver(YoutubeSettingsDto),
     defaultValues: {
       title: 'Video title',
       type: 'private',
       ...(audience === undefined ? {} : { selfDeclaredMadeForKids: audience }),
+      ...(declaration === undefined
+        ? {}
+        : { hasPaidProductPlacement: declaration }),
     },
   });
   return (
@@ -123,9 +132,12 @@ describe('YouTube audience selection', () => {
     expect(screen.getByTestId('thumbnail').getAttribute('data-width')).toBe(
       '1280'
     );
-    fireEvent.change(screen.getAllByRole('combobox')[2], {
-      target: { value: 'short' },
-    });
+    fireEvent.change(
+      screen.getByRole('option', { name: 'Short (9:16)' }).closest('select')!,
+      {
+        target: { value: 'short' },
+      }
+    );
     expect(screen.getByTestId('thumbnail').getAttribute('data-width')).toBe(
       '1080'
     );
@@ -141,4 +153,54 @@ describe('YouTube audience selection', () => {
       type: 'private',
     });
   });
+});
+
+describe('YouTube paid product placement in the launch editor', () => {
+  beforeEach(() => submit.mockClear());
+
+  it('leaves the field absent by default and after clearing a choice', async () => {
+    render(<Form />);
+    const field = screen.getByRole('combobox', {
+      name: 'Publicidade paga',
+    }) as HTMLSelectElement;
+    expect(field.value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(submit.mock.calls[0][0])).not.toContain(
+      'hasPaidProductPlacement'
+    );
+
+    fireEvent.change(field, { target: { value: 'yes' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit.mock.calls[1][0].hasPaidProductPlacement).toBe('yes');
+
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(3));
+    expect(JSON.stringify(submit.mock.calls[2][0])).not.toContain(
+      'hasPaidProductPlacement'
+    );
+  });
+
+  it.each(['yes', 'no'] as const)(
+    'loads and submits a previously saved %s',
+    async (declaration) => {
+      render(<Form audience="no" declaration={declaration} />);
+      expect(
+        (
+          screen.getByRole('combobox', {
+            name: 'Publicidade paga',
+          }) as HTMLSelectElement
+        ).value
+      ).toBe(declaration);
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+      expect(submit.mock.calls[0][0]).toMatchObject({
+        hasPaidProductPlacement: declaration,
+        selfDeclaredMadeForKids: 'no',
+        type: 'private',
+      });
+    }
+  );
 });

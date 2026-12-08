@@ -9,7 +9,10 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { google, youtube_v3 } from 'googleapis';
 import { OAuth2Client } from 'google-auth-library/build/src/auth/oauth2client';
 import axios from 'axios';
-import { YoutubeSettingsDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/youtube.settings.dto';
+import {
+  isYoutubePaidProductPlacement,
+  YoutubeSettingsDto,
+} from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/youtube.settings.dto';
 import { SocialAbstract } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import * as process from 'node:process';
 import dayjs from 'dayjs';
@@ -306,6 +309,8 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       return this.uploadResult(firstPost.id, firstPost.youtubeUpload.videoId);
     }
 
+    const declaration = settings.hasPaidProductPlacement;
+    const hasDeclaration = isYoutubePaidProductPlacement(declaration);
     const response = await axios({
       url: firstPost?.media?.[0]?.path,
       method: 'GET',
@@ -314,7 +319,12 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
 
     const all: GaxiosResponse<Schema$Video> = await youtubeClient.videos.insert(
       {
-        part: ['id', 'snippet', 'status'],
+        part: [
+          'id',
+          'snippet',
+          'status',
+          ...(hasDeclaration ? ['paidProductPlacementDetails'] : []),
+        ],
         notifySubscribers: true,
         requestBody: {
           snippet: {
@@ -334,6 +344,13 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
                 }
               : {}),
           },
+          ...(hasDeclaration
+            ? {
+                paidProductPlacementDetails: {
+                  hasPaidProductPlacement: declaration === 'yes',
+                },
+              }
+            : {}),
         },
         media: {
           body: response.data,
@@ -502,10 +519,10 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   }
 
   async postAnalytics(
-    integrationId: string,
+    _integrationId: string,
     accessToken: string,
     postId: string,
-    date: number
+    _date: number
   ): Promise<AnalyticsData[]> {
     const today = dayjs().format('YYYY-MM-DD');
 
@@ -526,42 +543,20 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
         return [];
       }
 
-      const stats = video.statistics;
-      const result: AnalyticsData[] = [];
+      const { viewCount, likeCount, commentCount, favoriteCount } =
+        video.statistics;
+      const counts = [
+        ['Views', viewCount],
+        ['Likes', likeCount],
+        ['Comments', commentCount],
+        ['Favorites', favoriteCount],
+      ] as const;
 
-      if (stats.viewCount !== undefined) {
-        result.push({
-          label: 'Views',
-          percentageChange: 0,
-          data: [{ total: String(stats.viewCount), date: today }],
-        });
-      }
-
-      if (stats.likeCount !== undefined) {
-        result.push({
-          label: 'Likes',
-          percentageChange: 0,
-          data: [{ total: String(stats.likeCount), date: today }],
-        });
-      }
-
-      if (stats.commentCount !== undefined) {
-        result.push({
-          label: 'Comments',
-          percentageChange: 0,
-          data: [{ total: String(stats.commentCount), date: today }],
-        });
-      }
-
-      if (stats.favoriteCount !== undefined) {
-        result.push({
-          label: 'Favorites',
-          percentageChange: 0,
-          data: [{ total: String(stats.favoriteCount), date: today }],
-        });
-      }
-
-      return result;
+      return counts.flatMap(([label, total]): AnalyticsData[] =>
+        total == null
+          ? []
+          : [{ label, period: 'lifetime', data: [{ total, date: today }] }]
+      );
     } catch (err) {
       console.error('Error fetching YouTube post analytics:', err);
       return [];

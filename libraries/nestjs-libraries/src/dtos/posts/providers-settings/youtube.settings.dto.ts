@@ -6,10 +6,20 @@ import {
   IsString,
   MaxLength,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { MediaDto } from '@gitroom/nestjs-libraries/dtos/media/media.dto';
 import { Type } from 'class-transformer';
+
+const paidProductPlacementChoices = ['yes', 'no'] as const;
+type PaidProductPlacement = (typeof paidProductPlacementChoices)[number];
+
+export function isYoutubePaidProductPlacement(
+  value: unknown
+): value is PaidProductPlacement {
+  return paidProductPlacementChoices.some((choice) => choice === value);
+}
 
 export class YoutubeTagsSettings {
   @IsString()
@@ -38,6 +48,10 @@ export class YoutubeSettingsDto {
   @IsIn(['yes', 'no'])
   @IsOptional()
   selfDeclaredMadeForKids?: 'no' | 'yes';
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsIn(paidProductPlacementChoices)
+  hasPaidProductPlacement?: PaidProductPlacement;
 
   @IsOptional()
   @ValidateNested()
