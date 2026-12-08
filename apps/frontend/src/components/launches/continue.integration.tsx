@@ -154,6 +154,7 @@ export const ContinueIntegration: FC<{
         pages,
         returnURL,
         extensionToken,
+        webhookSubscription,
       } = await data.json();
       const onboarding = resOnboarding || searchParams.onboarding === 'true';
 
@@ -189,6 +190,13 @@ export const ContinueIntegration: FC<{
           pages: pages || [],
           returnURL,
         });
+        return;
+      }
+
+      if (provider === 'instagram' && webhookSubscription?.success === false) {
+        const message =
+          'Conta reconectada. A inscrição de comentários ainda não foi confirmada. Consulte o status em Automações do Instagram.';
+        navigateOrShow(`/launches?msg=${encodeURIComponent(message)}`, returnURL, message);
         return;
       }
 

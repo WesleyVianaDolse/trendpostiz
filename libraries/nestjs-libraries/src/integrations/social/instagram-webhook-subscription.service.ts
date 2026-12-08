@@ -5,6 +5,7 @@ import { INSTAGRAM_FACEBOOK_GRAPH_API_VERSION } from './instagram.provider';
 import {
   getInstagramWebhookIssue,
   InstagramWebhookIssue,
+  isTemporaryInstagramGraphFailure,
 } from './instagram-webhook-status';
 
 class FacebookWebhookSubscriptionFailure extends Error {
@@ -119,6 +120,7 @@ export class InstagramWebhookSubscriptionService {
           method,
           headers: { Authorization: `Bearer ${token}` },
           signal: AbortSignal.timeout(20_000),
+          redirect: 'error',
         }
       );
       const body = await this.parseResponse(response);
@@ -139,7 +141,9 @@ export class InstagramWebhookSubscriptionService {
           message: message.slice(0, 600),
         };
         const issue =
-          token === appToken
+          isTemporaryInstagramGraphFailure(response.status, body?.error?.is_transient)
+            ? 'VERIFICATION_UNAVAILABLE'
+            : token === appToken
             ? 'WEBHOOK_CONFIGURATION_INCOMPLETE'
             : getInstagramWebhookIssue(JSON.stringify(meta));
         throw new FacebookWebhookSubscriptionFailure(
@@ -210,6 +214,15 @@ export class InstagramWebhookSubscriptionService {
         integration.token
       );
       if (
+        typeof identity?.id !== 'string' ||
+        typeof identity.instagram_business_account?.id !== 'string'
+      ) {
+        fail(
+          'VERIFICATION_UNAVAILABLE',
+          'Meta did not confirm the Page identity and linked Instagram account'
+        );
+      }
+      if (
         identity.id !== integration.facebookPageId ||
         identity.instagram_business_account?.id !== integration.internalId
       ) {
@@ -251,29 +264,27 @@ export class InstagramWebhookSubscriptionService {
       const fields = existing ? existing.subscribed_fields : [];
       if (
         !Array.isArray(fields) ||
-        fields.some((field: unknown) => typeof field !== 'string')
+        fields.some((field: unknown) => typeof field !== 'string' || !field.trim())
       ) {
         fail(
           'SUBSCRIPTION_FAILED',
           'Meta returned invalid Page subscription fields'
         );
       }
-      // Meta's Instagram Webhooks guide, Step 2: enable the linked Page using any
-      // Page field (documented example: feed). This does NOT subscribe to Instagram
-      // comments. Those belong to the app's Instagram object, verified above.
-      // Preserve other Page subscriptions owned by this app (e.g. Messenger).
-      // An existing Page field is sufficient; feed is only the initial default.
-      const query = new URLSearchParams({
-        subscribed_fields: [
-          ...new Set<string>(fields.length ? fields : ['feed']),
-        ].join(','),
-      });
-      const body = await request(`${path}?${query}`, integration.token, 'POST');
-      if (body?.success !== true) {
-        fail(
-          'SUBSCRIPTION_FAILED',
-          'Meta did not confirm Page subscription enablement'
+      // Instagram comments are verified on the app object above. An existing
+      // Page field already enables the Page, so leave its fields untouched.
+      if (!fields.length) {
+        const body = await request(
+          `${path}?subscribed_fields=feed`,
+          integration.token,
+          'POST'
         );
+        if (body?.success !== true) {
+          fail(
+            'SUBSCRIPTION_FAILED',
+            'Meta did not confirm Page subscription enablement'
+          );
+        }
       }
       success = true;
     } catch (caught) {
@@ -281,7 +292,7 @@ export class InstagramWebhookSubscriptionService {
         caught instanceof FacebookWebhookSubscriptionFailure
           ? caught
           : undefined;
-      reason = failure?.issue || 'SUBSCRIPTION_FAILED';
+      reason = failure?.issue || 'VERIFICATION_UNAVAILABLE';
       // Network errors can include URLs or credentials. Retain only a fixed message.
       error =
         failure?.detail ||

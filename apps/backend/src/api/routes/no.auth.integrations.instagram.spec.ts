@@ -78,12 +78,12 @@ describe('Instagram OAuth subscription completion', () => {
       { getOrgById: jest.fn().mockResolvedValue({ id: 'org-1' }) } as any,
       subscriptions as any
     );
-    const connect = () =>
+    const connect = (callbackRefresh?: string) =>
       controller.connectSocialMedia(providerIdentifier, {
         state: 'state',
         code: 'code',
         timezone: '0',
-        ...(reconnect ? { refresh: 'ig-1' } : {}),
+        ...(callbackRefresh ? { refresh: callbackRefresh } : {}),
       } as any);
     return { connect, integrations, subscriptions, provider };
   }
@@ -101,6 +101,7 @@ describe('Instagram OAuth subscription completion', () => {
     expect(args[8]).toBe('page-token');
     expect(args[9]).toBe('refresh-user-token');
     expect(args[10]).toBe(3600);
+    expect(args[13]).toBe('ig-1');
     expect(args[16]).toBe('page-1');
     expect(subscriptions.subscribeComments).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -111,6 +112,13 @@ describe('Instagram OAuth subscription completion', () => {
         webhookCommentsSubscribed: false,
       })
     );
+  });
+
+  it('uses the canonical target saved with OAuth state instead of the callback query', async () => {
+    const { connect, integrations, provider } = setup();
+    await connect('other-ig');
+    expect(provider.reConnect).toHaveBeenCalledWith('fb-user', 'ig-1', 'user-token');
+    expect(integrations.createOrUpdateIntegration.mock.calls[0][13]).toBe('ig-1');
   });
 
   it('does not subscribe an initial Facebook user token before Page selection', async () => {

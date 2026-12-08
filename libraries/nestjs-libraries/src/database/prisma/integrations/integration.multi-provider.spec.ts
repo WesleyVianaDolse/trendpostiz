@@ -48,7 +48,8 @@ const makeRepository = (existing: any = null) => {
 const connect = (
   repository: IntegrationRepository,
   provider: 'instagram' | 'instagram-standalone',
-  organizationId = 'org-1'
+  organizationId = 'org-1',
+  refresh?: string
 ) =>
   repository.createOrUpdateIntegration(
     undefined,
@@ -59,10 +60,33 @@ const connect = (
     'social',
     'ig-1',
     provider,
-    `new-${provider}-token`
+    `new-${provider}-token`,
+    'new-user-token',
+    3600,
+    'profile',
+    false,
+    refresh
   );
 
 describe('Instagram multi-provider connection safety', () => {
+  it('replaces the operational token by existing integration ID on Facebook Business reconnection', async () => {
+    const { repository, integration } = makeRepository(connected('instagram'));
+    await expect(connect(repository, 'instagram', 'org-1', 'ig-1'))
+      .resolves.toMatchObject({ id: 'integration-instagram', token: 'new-instagram-token' });
+    expect(integration.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'integration-instagram' },
+      data: expect.objectContaining({ refreshNeeded: false, refreshToken: 'new-user-token' }),
+    }));
+    expect(integration.create).not.toHaveBeenCalled();
+  });
+
+  it('does not create a new integration when a Facebook Business reconnect target is missing', async () => {
+    const { repository, integration } = makeRepository();
+    await expect(connect(repository, 'instagram', 'org-1', 'ig-1'))
+      .rejects.toMatchObject({ status: 404 });
+    expect(integration.create).not.toHaveBeenCalled();
+  });
+
   it.each(['instagram', 'instagram-standalone'] as const)(
     'connects %s normally without requiring a Facebook Page ID',
     async (provider) => {

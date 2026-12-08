@@ -1,5 +1,5 @@
 import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import dayjs from 'dayjs';
 import { Integration, Prisma } from '@prisma/client';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
@@ -316,6 +316,9 @@ export class IntegrationRepository {
           where: { id: existing.id },
           data: updateData,
         });
+      }
+      if (provider === 'instagram' && refresh) {
+        throw new NotFoundException('Instagram integration not found for reconnection');
       }
       return this._integration.model.integration.create({ data: createData });
     };

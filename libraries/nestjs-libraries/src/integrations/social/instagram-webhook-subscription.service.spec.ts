@@ -123,7 +123,7 @@ describe('InstagramWebhookSubscriptionService', () => {
           },
         ],
       },
-      pages: { data: [{ id: 'app-1', subscribed_fields: ['messages'] }] },
+      pages: { data: [] },
       post: { success: true },
     });
     const mockGraph = (values = responses()) =>
@@ -159,7 +159,7 @@ describe('InstagramWebhookSubscriptionService', () => {
       );
     });
 
-    it('requires real app comments configuration and Page POST confirmation, preserving existing Page fields', async () => {
+    it('requires real app comments configuration and subscribes a new Page using only feed', async () => {
       const fetchMock = mockGraph();
       await expect(
         service.subscribeComments(traditional)
@@ -171,7 +171,7 @@ describe('InstagramWebhookSubscriptionService', () => {
       expect(`${url.origin}${url.pathname}`).toBe(
         'https://graph.facebook.com/v25.0/page-1/subscribed_apps'
       );
-      expect(url.searchParams.get('subscribed_fields')).toBe('messages');
+      expect(url.searchParams.get('subscribed_fields')).toBe('feed');
       expect(post[1]?.headers).toEqual({
         Authorization: 'Bearer sensitive-token',
       });
@@ -189,6 +189,17 @@ describe('InstagramWebhookSubscriptionService', () => {
       expect(
         integrationRepository.updateInstagramWebhookSubscriptions
       ).toHaveBeenCalledWith('integration-1', true, false, undefined);
+    });
+
+    it('reuses an existing Page subscription without requesting Messenger fields again', async () => {
+      const values = responses();
+      values.pages = { data: [{ id: 'app-1', subscribed_fields: ['messages'] }] };
+      values.post = { error: { code: 200 } } as any;
+      const fetchMock = mockGraph(values);
+      await expect(service.subscribeComments(traditional)).resolves.toMatchObject({ success: true });
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+      expect(integrationRepository.updateInstagramWebhookSubscriptions)
+        .toHaveBeenCalledWith('integration-1', true, false, undefined);
     });
 
     it.each([
@@ -352,15 +363,35 @@ describe('InstagramWebhookSubscriptionService', () => {
       const result = await service.subscribeComments(traditional);
       expect(result).toMatchObject({
         success: false,
-        reason: 'SUBSCRIPTION_FAILED',
+        reason: 'VERIFICATION_UNAVAILABLE',
       });
       expect(result.error).not.toMatch(
         /sensitive-token|app-secret|access_token|https:/
       );
     });
 
+    it.each([
+      [200, {}],
+      [200, { id: 'page-1' }],
+      [503, { error: { code: 190 } }],
+      [429, { error: { code: 190 } }],
+      [400, { error: { code: 190, is_transient: true } }],
+    ])('does not require reconnection for incomplete or transient Page verification %s %j', async (status, body) => {
+      const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValueOnce(
+        new Response(JSON.stringify(body), { status })
+      );
+      await expect(service.subscribeComments(traditional)).resolves.toMatchObject({
+        success: false, reason: 'VERIFICATION_UNAVAILABLE',
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(integrationRepository.updateInstagramWebhookSubscriptions)
+        .toHaveBeenCalledWith('integration-1', false, false, expect.stringContaining('"reason":"VERIFICATION_UNAVAILABLE"'));
+    });
+
     it('reads all Page subscriptions before preserving the current app fields', async () => {
-      const base = mockGraph();
+      const values = responses();
+      values.pages = { data: [{ id: 'app-1', subscribed_fields: ['messages'] }] };
+      const base = mockGraph(values);
       const defaultImplementation = base.getMockImplementation()!;
       base.mockImplementation(async (input, init) => {
         const url = new URL(String(input));
@@ -384,10 +415,7 @@ describe('InstagramWebhookSubscriptionService', () => {
       await expect(
         service.subscribeComments(traditional)
       ).resolves.toMatchObject({ success: true });
-      const post = base.mock.calls.find(([, init]) => init?.method === 'POST')!;
-      expect(
-        new URL(String(post[0])).searchParams.get('subscribed_fields')
-      ).toBe('messages');
+      expect(base.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
       expect(
         base.mock.calls.some(
           ([input]) =>

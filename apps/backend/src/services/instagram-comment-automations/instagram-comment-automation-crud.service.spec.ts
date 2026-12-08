@@ -256,6 +256,32 @@ describe('InstagramCommentAutomationCrudService', () => {
     expect(JSON.stringify(accounts)).not.toContain('app-1');
   });
 
+  it('reports all capabilities after reconnection confirms the subscription for the same account', async () => {
+    const { service, prisma } = makeService();
+    const account = {
+      ...integration,
+      providerIdentifier: 'instagram',
+      facebookPageId: 'page-1',
+      webhookCommentsSubscribed: false,
+      webhookMessagesSubscribed: false,
+      refreshNeeded: true,
+    };
+    prisma.integration.findMany.mockResolvedValueOnce([account]);
+    await expect(service.listAccounts('org-1')).resolves.toMatchObject([
+      { id: account.id, status: { comments: 'RECONNECT_REQUIRED', publicReply: 'UNAVAILABLE', privateReply: 'UNAVAILABLE' } },
+    ]);
+    expect(global.fetch).not.toHaveBeenCalled();
+
+    prisma.integration.findMany.mockResolvedValueOnce([{
+      ...account, token: 'new-page-token', webhookCommentsSubscribed: true, refreshNeeded: false,
+    }]);
+    await expect(service.listAccounts('org-1')).resolves.toMatchObject([
+      { id: account.id, status: { comments: 'ACTIVE', publicReply: 'AVAILABLE', privateReply: 'AVAILABLE' } },
+    ]);
+    expect(new URL(String(jest.mocked(global.fetch).mock.calls[0][0])).searchParams.get('input_token'))
+      .toBe('new-page-token');
+  });
+
   it('reports a failed read as verification unavailable, not reconnection', async () => {
     const { service, prisma } = makeService();
     prisma.integration.findMany.mockResolvedValue([{
@@ -304,6 +330,7 @@ describe('InstagramCommentAutomationCrudService', () => {
   });
 
   it.each([
+    [{ reason: 'RECONNECT_REQUIRED', status: 503, code: 190 }, 'VERIFICATION_UNAVAILABLE'],
     [
       {
         code: 100,

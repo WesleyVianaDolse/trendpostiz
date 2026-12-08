@@ -232,7 +232,7 @@ export class NoAuthIntegrationsController {
         expiresIn,
         username,
         refresh ? false : integrationProvider.isBetweenSteps,
-        body.refresh,
+        integration === 'instagram' ? refresh || undefined : body.refresh,
         +body.timezone,
         details
           ? AuthService.fixedEncryption(details)

@@ -35,11 +35,12 @@ describe('InstagramProvider Graph API version', () => {
     const scope = new URL(auth.url).searchParams.get('scope') || '';
     expect(scope.split(',')).toContain('pages_manage_metadata');
     expect(scope.split(',')).toContain('instagram_manage_messages');
+    expect(scope.split(',')).toContain('business_management');
     expect(scope.split(',')).not.toContain('pages_messaging');
     expect(new URL(auth.url).searchParams.get('auth_type')).toBe('rerequest');
   });
 
-  it('uses the supported Facebook Graph version throughout authentication', async () => {
+  it.each(['', 'ig-1'])('uses the original OAuth callback URI and Graph version with refresh %s', async (refresh) => {
     const fetchMock = jest
       .spyOn(global, 'fetch')
       .mockImplementationOnce(() => ok({ access_token: 'short-token' }))
@@ -59,7 +60,7 @@ describe('InstagramProvider Graph API version', () => {
       );
 
     await expect(
-      provider.authenticate({ code: 'code', codeVerifier: '', refresh: '' })
+      provider.authenticate({ code: 'code', codeVerifier: '', refresh })
     ).resolves.toMatchObject({
       id: 'facebook-user-1',
       accessToken: 'user-token',
@@ -68,16 +69,19 @@ describe('InstagramProvider Graph API version', () => {
     for (const [input] of fetchMock.mock.calls) {
       expect(String(input).startsWith(versionPrefix)).toBe(true);
     }
+    const dialog = new URL((await provider.generateAuthUrl()).url);
+    expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('redirect_uri'))
+      .toBe(dialog.searchParams.get('redirect_uri'));
   });
 
   it.each(['declined', 'expired', 'omitted'])(
-    'keeps publishing and comments authorized with messaging %s', async (status) => {
+    'keeps publishing and comments authorized with optional discovery and messaging %s', async (status) => {
       const fetchMock = jest.spyOn(global, 'fetch')
         .mockImplementationOnce(() => ok({ access_token: 'short-token' }))
         .mockImplementationOnce(() => ok({ access_token: 'user-token' }))
         .mockImplementationOnce(() => ok({ data: [
           ...provider.requiredScopes.map(permission => ({ permission, status: 'granted' })),
-          ...(status === 'omitted' ? [] : ['instagram_manage_messages']
+          ...(status === 'omitted' ? [] : ['instagram_manage_messages', 'business_management']
             .map(permission => ({ permission, status }))),
         ] }))
         .mockImplementationOnce(() => ok({ id: 'facebook-user-1', name: 'User', picture: { data: {} } }));

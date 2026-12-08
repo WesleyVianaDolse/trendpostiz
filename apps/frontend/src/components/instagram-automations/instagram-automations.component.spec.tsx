@@ -140,6 +140,7 @@ describe('Instagram automations list UI', () => {
   });
 
   it.each([
+    ['VERIFICATION_UNAVAILABLE', 'Verificação indisponível'],
     ['SUBSCRIPTION_FAILED', 'Falha de inscrição'],
     ['INSUFFICIENT_PERMISSIONS', 'Permissões insuficientes'],
     ['WEBHOOK_CONFIGURATION_INCOMPLETE', 'Configuração incompleta'],

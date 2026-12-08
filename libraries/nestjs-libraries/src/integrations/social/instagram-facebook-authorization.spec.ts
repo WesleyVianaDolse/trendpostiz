@@ -55,7 +55,6 @@ describe('Facebook Instagram operational token authorization', () => {
   it.each([
     { is_valid: false }, { app_id: 'another-app' }, { type: 'USER' },
     { profile_id: 'another-page' }, { expires_at: 1 }, { data_access_expires_at: 1 },
-    { scopes: undefined },
     { granular_scopes: [{ scope: 'instagram_manage_messages', target_ids: ['another-ig'] }] },
     { granular_scopes: [{ scope: 'instagram_manage_messages', target_ids: [] }] },
   ])('does not accept invalid token metadata: %j', async (overrides) => {
@@ -66,6 +65,44 @@ describe('Facebook Instagram operational token authorization', () => {
     });
   });
 
+  it.each([
+    { scopes: undefined }, { app_id: undefined }, { is_valid: undefined },
+    { is_valid: false, error: { code: 190, is_transient: true } },
+    { granular_scopes: [{ scope: 'instagram_manage_messages', target_ids: [9007199254740992] }] },
+  ])('reports incomplete or transient debugger metadata as verification unavailable: %j', async (overrides) => {
+    response(debug(overrides));
+    await expect(getInstagramCapabilitiesWithAuthorization(integration)).resolves.toMatchObject({
+      commentsWebhook: true, publicReply: true, privateReply: false,
+      reconnectRequired: false, privateReplyAuthorization: 'VERIFICATION_UNAVAILABLE',
+    });
+  });
+
+  it('confirms a Page token with missing profile metadata via the actual Page and Instagram binding', async () => {
+    const fetchMock = response(debug({ profile_id: undefined }));
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(debug({ profile_id: undefined }))))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'page-1', instagram_business_account: { id: 'ig-1' } })));
+    await expect(getInstagramCapabilitiesWithAuthorization(integration)).resolves.toMatchObject({
+      privateReply: true, privateReplyAuthorization: 'GRANTED',
+    });
+    const [url, options] = fetchMock.mock.calls[1];
+    expect(new URL(String(url)).pathname).toBe('/v25.0/me');
+    expect(options?.headers).toEqual({ Authorization: 'Bearer synthetic-page-token' });
+  });
+
+  it.each([
+    [200, { id: 'other-page', instagram_business_account: { id: 'ig-1' } }, 'RECONNECT_REQUIRED'],
+    [200, { id: 'page-1', instagram_business_account: { id: 'other-ig' } }, 'RECONNECT_REQUIRED'],
+    [200, { id: 'page-1' }, 'VERIFICATION_UNAVAILABLE'],
+    [503, {}, 'VERIFICATION_UNAVAILABLE'],
+  ])('keeps Direct disabled if the fallback cannot confirm the required identity', async (status, body, expected) => {
+    const fetchMock = jest.spyOn(global, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify(debug({ profile_id: undefined }))))
+      .mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
+    await expect(getInstagramCapabilitiesWithAuthorization(integration)).resolves.toMatchObject({
+      publicReply: true, privateReply: false, privateReplyAuthorization: expected,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
   it.each([
     [{ scope: 'instagram_manage_messages', target_ids: ['ig-1'] }],
     [{ scope: 'instagram_manage_messages' }],

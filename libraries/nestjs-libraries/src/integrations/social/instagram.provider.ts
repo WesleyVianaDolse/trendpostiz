@@ -48,12 +48,16 @@ export class InstagramProvider
     'pages_show_list',
     'pages_read_engagement',
     'pages_manage_metadata',
-    'business_management',
     'instagram_content_publish',
     'instagram_manage_comments',
     'instagram_manage_insights',
   ];
-  scopes = [...this.requiredScopes, ...INSTAGRAM_FACEBOOK_MESSAGING_SCOPES];
+  // Business Manager discovery is a fallback for Pages outside /me/accounts.
+  scopes = [
+    ...this.requiredScopes,
+    'business_management',
+    ...INSTAGRAM_FACEBOOK_MESSAGING_SCOPES,
+  ];
   override maxConcurrentJob = 400;
   editor = 'normal' as const;
   dto = InstagramDto;
@@ -376,15 +380,17 @@ export class InstagramProvider
       url:
         facebookDialogUrl('/dialog/oauth') +
         `?client_id=${process.env.FACEBOOK_APP_ID}` +
-        `&redirect_uri=${encodeURIComponent(
-          `${process.env.FRONTEND_URL}/integrations/social/instagram`
-        )}` +
+        `&redirect_uri=${encodeURIComponent(this.oauthRedirectUri())}` +
         `&state=${state}` +
         '&auth_type=rerequest' +
         `&scope=${encodeURIComponent(this.scopes.join(','))}`,
       codeVerifier: makeId(10),
       state,
     };
+  }
+
+  private oauthRedirectUri() {
+    return `${process.env.FRONTEND_URL}/integrations/social/instagram`;
   }
 
   async authenticate(params: {
@@ -396,11 +402,7 @@ export class InstagramProvider
       await fetch(
         facebookGraphUrl('/oauth/access_token') +
           `?client_id=${process.env.FACEBOOK_APP_ID}` +
-          `&redirect_uri=${encodeURIComponent(
-            `${process.env.FRONTEND_URL}/integrations/social/instagram${
-              params.refresh ? `?refresh=${params.refresh}` : ''
-            }`
-          )}` +
+          `&redirect_uri=${encodeURIComponent(this.oauthRedirectUri())}` +
           `&client_secret=${process.env.FACEBOOK_APP_SECRET}` +
           `&code=${params.code}`
       )

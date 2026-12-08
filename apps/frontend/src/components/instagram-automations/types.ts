@@ -14,6 +14,7 @@ export interface InstagramAccount {
     reconnectRequired: boolean;
     unavailableReason?:
       | 'RECONNECT_REQUIRED'
+      | 'VERIFICATION_UNAVAILABLE'
       | 'SUBSCRIPTION_FAILED'
       | 'INSUFFICIENT_PERMISSIONS'
       | 'WEBHOOK_CONFIGURATION_INCOMPLETE';
@@ -27,6 +28,7 @@ export interface InstagramAccount {
       | 'ACTIVE'
       | 'RECONNECT_REQUIRED'
       | 'UNAVAILABLE'
+      | 'VERIFICATION_UNAVAILABLE'
       | 'SUBSCRIPTION_FAILED'
       | 'INSUFFICIENT_PERMISSIONS'
       | 'WEBHOOK_CONFIGURATION_INCOMPLETE';

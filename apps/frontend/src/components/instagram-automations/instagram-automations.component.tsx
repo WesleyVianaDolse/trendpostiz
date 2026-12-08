@@ -447,6 +447,8 @@ export function InstagramAutomationWizard() {
                         ? 'Ativo'
                         : item.status.comments === 'RECONNECT_REQUIRED'
                         ? 'Requer reconexão'
+                        : item.status.comments === 'VERIFICATION_UNAVAILABLE'
+                        ? 'Verificação indisponível'
                         : item.status.comments === 'SUBSCRIPTION_FAILED'
                         ? 'Falha de inscrição'
                         : item.status.comments === 'INSUFFICIENT_PERMISSIONS'
