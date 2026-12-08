@@ -70,6 +70,7 @@ export type AuthTokenDetails = {
   accessToken: string; // The obtained access token
   refreshToken?: string; // The refresh token, if applicable
   expiresIn?: number; // The duration in seconds for which the access token is valid
+  tokenExpiration?: Date | null; // Verified absolute expiry. Null means no scheduled expiry.
   picture?: string;
   username: string;
   facebookPageId?: string;
@@ -140,6 +141,7 @@ export type FetchPageInformationResult = {
   picture: string;
   username: string;
   facebookPageId?: string;
+  tokenExpiration?: Date | null;
 };
 
 export interface SocialProvider

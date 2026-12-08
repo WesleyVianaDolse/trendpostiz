@@ -100,6 +100,7 @@ export class NoAuthIntegrationsController {
       error,
       accessToken,
       expiresIn,
+      tokenExpiration,
       refreshToken,
       id,
       name,
@@ -245,7 +246,8 @@ export class NoAuthIntegrationsController {
               JSON.parse(Buffer.from(body.code, 'base64').toString())
             )
           : undefined,
-        integration === 'instagram' && refresh ? facebookPageId : undefined
+        integration === 'instagram' && refresh ? facebookPageId : undefined,
+        integration === 'instagram' && refresh ? tokenExpiration : undefined
       );
 
     let webhookSubscription: { success: boolean; reason?: string } | undefined;

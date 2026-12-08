@@ -15,8 +15,12 @@ import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorato
 import { isVideoExtension } from '@gitroom/helpers/utils/has.extension';
 import { BadRequestException } from '@nestjs/common';
 import { INSTAGRAM_FACEBOOK_MESSAGING_SCOPES } from './instagram-capabilities';
+import {
+  getInstagramFacebookPageTokenExpiration,
+  INSTAGRAM_FACEBOOK_GRAPH_API_VERSION,
+} from './instagram-facebook-authorization';
 
-export const INSTAGRAM_FACEBOOK_GRAPH_API_VERSION = 'v25.0';
+export { INSTAGRAM_FACEBOOK_GRAPH_API_VERSION };
 
 const facebookGraphUrl = (path: string) =>
   `https://graph.facebook.com/${INSTAGRAM_FACEBOOK_GRAPH_API_VERSION}${path}`;
@@ -371,6 +375,7 @@ export class InstagramProvider
       picture: information.picture,
       username: information.username,
       facebookPageId: information.facebookPageId,
+      tokenExpiration: information.tokenExpiration,
     };
   }
 
@@ -408,7 +413,7 @@ export class InstagramProvider
       )
     ).json();
 
-    const { access_token, expires_in, ...all } = await (
+    const { access_token, expires_in } = await (
       await fetch(
         facebookGraphUrl('/oauth/access_token') +
           '?grant_type=fb_exchange_token' +
@@ -443,7 +448,8 @@ export class InstagramProvider
       name,
       accessToken: access_token,
       refreshToken: access_token,
-      expiresIn: dayjs().add(59, 'days').unix() - dayjs().unix(),
+      expiresIn:
+        Number.isSafeInteger(expires_in) && expires_in > 0 ? expires_in : 0,
       picture: picture?.data?.url || '',
       username: '',
     };
@@ -577,6 +583,15 @@ export class InstagramProvider
         'Could not verify the selected Instagram account'
       );
     }
+    const tokenExpiration = await getInstagramFacebookPageTokenExpiration(
+      pageResponse.access_token,
+      data.pageId
+    );
+    if (tokenExpiration === undefined) {
+      throw new BadRequestException(
+        'Could not verify the Facebook Page token validity'
+      );
+    }
     return {
       id,
       name,
@@ -584,6 +599,7 @@ export class InstagramProvider
       access_token: pageResponse.access_token,
       username,
       facebookPageId: data.pageId,
+      tokenExpiration,
     };
   }
 

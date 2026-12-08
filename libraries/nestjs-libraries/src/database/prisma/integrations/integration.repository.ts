@@ -236,7 +236,8 @@ export class IntegrationRepository {
     refresh?: string,
     timezone?: number,
     customInstanceDetails?: string,
-    facebookPageId?: string
+    facebookPageId?: string,
+    tokenExpiration?: Date | null
   ) {
     const postTimes = timezone
       ? {
@@ -257,6 +258,12 @@ export class IntegrationRepository {
       provider === 'instagram' && facebookPageId
         ? { facebookPageId, inBetweenSteps: false }
         : {};
+    const expirationData =
+      provider === 'instagram' && facebookPageId && tokenExpiration !== undefined
+        ? { tokenExpiration }
+        : expiresIn
+        ? { tokenExpiration: new Date(Date.now() + expiresIn * 1000) }
+        : {};
     const createData = {
       ...instagramPage,
       type: type as any,
@@ -267,9 +274,7 @@ export class IntegrationRepository {
       ...(picture ? { picture } : {}),
       inBetweenSteps: isBetweenSteps,
       refreshToken,
-      ...(expiresIn
-        ? { tokenExpiration: new Date(Date.now() + expiresIn * 1000) }
-        : {}),
+      ...expirationData,
       internalId,
       ...postTimes,
       organizationId: org,
@@ -297,9 +302,7 @@ export class IntegrationRepository {
       providerIdentifier: provider,
       token,
       refreshToken,
-      ...(expiresIn
-        ? { tokenExpiration: new Date(Date.now() + expiresIn * 1000) }
-        : {}),
+      ...expirationData,
       internalId,
       organizationId: org,
       deletedAt: null,
@@ -360,9 +363,7 @@ export class IntegrationRepository {
           token,
           refreshToken,
           refreshNeeded: false,
-          ...(expiresIn
-            ? { tokenExpiration: new Date(Date.now() + expiresIn * 1000) }
-            : {}),
+          ...expirationData,
         },
       });
     }

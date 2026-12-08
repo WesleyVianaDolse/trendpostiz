@@ -14,6 +14,23 @@ const versionPrefix = `https://graph.facebook.com/${INSTAGRAM_FACEBOOK_GRAPH_API
 const ok = (body: object) =>
   Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
 
+const pageTokenDebug = (overrides = {}) => ({
+  data: {
+    type: 'PAGE', is_valid: true, app_id: 'app-1', profile_id: 'page-1',
+    expires_at: 0,
+    data_access_expires_at: Math.floor(Date.now() / 1000) + 7200,
+    ...overrides,
+  },
+});
+
+function configureApp() {
+  jest.replaceProperty(process, 'env', {
+    ...process.env,
+    FACEBOOK_APP_ID: 'app-1',
+    FACEBOOK_APP_SECRET: 'app-secret',
+  });
+}
+
 const postDetails = (paths: string[]) =>
   [
     {
@@ -64,6 +81,7 @@ describe('InstagramProvider Graph API version', () => {
     ).resolves.toMatchObject({
       id: 'facebook-user-1',
       accessToken: 'user-token',
+      expiresIn: 3600,
     });
 
     for (const [input] of fetchMock.mock.calls) {
@@ -92,13 +110,17 @@ describe('InstagramProvider Graph API version', () => {
   );
 
   it('reconnects the same Instagram identity using a freshly authorized Page token', async () => {
+    configureApp();
     jest.spyOn(provider, 'pages').mockResolvedValue([{ id: 'ig-1', pageId: 'page-1' }] as any);
     const fetchMock = jest.spyOn(global, 'fetch')
       .mockImplementationOnce(() => ok({ id: 'page-1', access_token: 'new-page-token', instagram_business_account: { id: 'ig-1' } }))
-      .mockImplementationOnce(() => ok({ id: 'ig-1', name: 'Account', username: 'account' }));
+      .mockImplementationOnce(() => ok({ id: 'ig-1', name: 'Account', username: 'account' }))
+      .mockImplementationOnce(() => ok(pageTokenDebug()));
     await expect(provider.reConnect('user-1', 'ig-1', 'new-user-token'))
-      .resolves.toMatchObject({ id: 'ig-1', facebookPageId: 'page-1', accessToken: 'new-page-token' });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+      .resolves.toMatchObject({ id: 'ig-1', facebookPageId: 'page-1', accessToken: 'new-page-token', tokenExpiration: null });
+    const [input] = fetchMock.mock.calls[2];
+    expect(new URL(String(input)).searchParams.get('input_token')).toBe('new-page-token');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('rejects required publishing/comment permissions that were not effectively granted', async () => {
@@ -239,7 +261,9 @@ describe('InstagramProvider Graph API version', () => {
     }
   });
 
-  it('returns the selected Facebook Page ID with the operational page token', async () => {
+  it('returns the selected Facebook Page and the exact finite expiry of its token', async () => {
+    configureApp();
+    const expiresAt = Math.floor(Date.now() / 1000) + 3600;
     jest
       .spyOn(global, 'fetch')
       .mockImplementationOnce(() =>
@@ -252,7 +276,11 @@ describe('InstagramProvider Graph API version', () => {
       )
       .mockImplementationOnce(() =>
         ok({ id: 'ig-1', name: 'Instagram', username: 'instagram' })
-      );
+      )
+      .mockImplementationOnce(() => ok(pageTokenDebug({
+        expires_at: expiresAt,
+        data_access_expires_at: expiresAt + 3600,
+      })));
 
     await expect(
       provider.fetchPageInformation('user-token', {
@@ -263,6 +291,7 @@ describe('InstagramProvider Graph API version', () => {
       id: 'ig-1',
       access_token: 'page-token',
       facebookPageId: 'page-1',
+      tokenExpiration: new Date(expiresAt * 1000),
     });
   });
 });
@@ -281,6 +310,7 @@ describe('Instagram Facebook Login reconnection', () => {
       picture: '',
       username: 'account',
       facebookPageId: 'page-1',
+      tokenExpiration: null,
     });
     await expect(
       provider.reConnect('fb-user', 'ig-1', 'user-token')
@@ -316,5 +346,27 @@ describe('Instagram Facebook Login reconnection', () => {
         id: 'ig-1',
       })
     ).rejects.toThrow('Could not verify');
+  });
+
+  it.each([
+    { is_valid: false },
+    { type: 'USER' },
+    { app_id: 'other-app' },
+    { profile_id: 'other-page' },
+    { expires_at: 1 },
+    { expires_at: undefined },
+    { expires_at: '0' },
+    { data_access_expires_at: 1 },
+  ])('refuses to replace the Page token with unverifiable or expired authorization: %j', async (overrides) => {
+    configureApp();
+    jest.spyOn(global, 'fetch')
+      .mockImplementationOnce(() => ok({
+        id: 'page-1', access_token: 'page-token', instagram_business_account: { id: 'ig-1' },
+      }))
+      .mockImplementationOnce(() => ok({ id: 'ig-1', name: 'Instagram', username: 'instagram' }))
+      .mockImplementationOnce(() => ok(pageTokenDebug(overrides)));
+
+    await expect(provider.fetchPageInformation('user-token', { pageId: 'page-1', id: 'ig-1' }))
+      .rejects.toThrow('Could not verify the Facebook Page token validity');
   });
 });

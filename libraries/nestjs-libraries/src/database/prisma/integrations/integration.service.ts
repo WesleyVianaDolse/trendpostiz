@@ -116,7 +116,8 @@ export class IntegrationService {
     refresh?: string,
     timezone?: number,
     customInstanceDetails?: string,
-    facebookPageId?: string
+    facebookPageId?: string,
+    tokenExpiration?: Date | null
   ) {
     const uploadedPicture = picture
       ? picture?.indexOf('imagedelivery.net') > -1
@@ -141,7 +142,8 @@ export class IntegrationService {
       refresh,
       timezone,
       customInstanceDetails,
-      facebookPageId
+      facebookPageId,
+      tokenExpiration
     );
   }
 
@@ -392,6 +394,12 @@ export class IntegrationService {
           getIntegration.providerIdentifier === 'instagram'
             ? getIntegrationInformation.facebookPageId
             : null,
+        ...(getIntegration.providerIdentifier === 'instagram'
+          ? {
+              tokenExpiration: getIntegrationInformation.tokenExpiration,
+              refreshNeeded: false,
+            }
+          : {}),
       });
 
     if (

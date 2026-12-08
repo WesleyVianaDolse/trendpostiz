@@ -192,11 +192,12 @@ describe('Instagram multi-provider webhook candidate safety', () => {
 });
 
 describe('IntegrationService Facebook Page persistence', () => {
-  it('persists recovered Facebook Page metadata without changing the provider or canonical account', async () => {
+  it('persists the recovered Facebook Page and exact finite expiry without changing the account', async () => {
     const { repository, integration } = makeRepository({
       ...connected('instagram'),
       inBetweenSteps: true,
     });
+    const tokenExpiration = new Date(Date.now() + 1_800_000);
     await repository.createOrUpdateIntegration(
       undefined,
       false,
@@ -214,7 +215,8 @@ describe('IntegrationService Facebook Page persistence', () => {
       'ig-1',
       0,
       undefined,
-      'page-1'
+      'page-1',
+      tokenExpiration
     );
     expect(integration.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -223,12 +225,13 @@ describe('IntegrationService Facebook Page persistence', () => {
           providerIdentifier: 'instagram',
           internalId: 'ig-1',
           token: 'new-page-token',
+          tokenExpiration,
           inBetweenSteps: false,
         }),
       })
     );
   });
-  it('persists facebookPageId after selecting a traditional Instagram account', async () => {
+  it('persists the Facebook Page and clears the old expiry after account selection', async () => {
     const repository = {
       getIntegrationById: jest.fn().mockResolvedValue({
         id: 'temporary',
@@ -236,6 +239,7 @@ describe('IntegrationService Facebook Page persistence', () => {
         providerIdentifier: 'instagram',
         inBetweenSteps: true,
         token: 'facebook-user-token',
+        tokenExpiration: new Date('2026-11-06T12:38:22.033Z'),
       }),
       checkForDeletedOnceAndUpdate: jest.fn(),
       updateIntegration: jest.fn().mockImplementation((_, data) =>
@@ -255,6 +259,7 @@ describe('IntegrationService Facebook Page persistence', () => {
           access_token: 'page-token',
           username: 'account',
           facebookPageId: 'page-1',
+          tokenExpiration: null,
         }),
       }),
     };
@@ -284,6 +289,8 @@ describe('IntegrationService Facebook Page persistence', () => {
         providerIdentifier: 'instagram',
         token: 'page-token',
         facebookPageId: 'page-1',
+        tokenExpiration: null,
+        refreshNeeded: false,
       })
     );
     expect(
@@ -295,6 +302,7 @@ describe('IntegrationService Facebook Page persistence', () => {
         internalId: 'ig-1',
         facebookPageId: 'page-1',
         token: 'page-token',
+        tokenExpiration: null,
       })
     );
   });

@@ -194,16 +194,23 @@ async function inspect(integration, env, fetchGraph = fetch) {
         : String(identity.body.instagram_business_account.id) === igId,
   };
   if (pageId && appId) {
-    report.pageSubscription = await findSubscription(
+    let appListed = false;
+    const subscription = await findSubscription(
       `/${encodeURIComponent(pageId)}/subscribed_apps`,
       integration.token,
-      (item) =>
-        String(item?.id) === appId &&
-        Array.isArray(item.subscribed_fields) &&
-        item.subscribed_fields.some(
-          (field) => typeof field === 'string' && !!field.trim()
-        )
+      (item) => {
+        if (String(item?.id) !== appId) return false;
+        appListed = true;
+        return Array.isArray(item.subscribed_fields) &&
+          item.subscribed_fields.some(
+            (field) => typeof field === 'string' && !!field.trim()
+          );
+      }
     );
+    report.pageSubscription = {
+      ...subscription,
+      appListed: appListed || (subscription.confirmed === null ? null : false),
+    };
   }
   return report;
 }

@@ -5,8 +5,80 @@ import {
   InstagramPrivateReplyAuthorization,
   INSTAGRAM_FACEBOOK_MESSAGING_SCOPES,
 } from './instagram-capabilities';
-import { INSTAGRAM_FACEBOOK_GRAPH_API_VERSION } from './instagram.provider';
 import { isTemporaryInstagramGraphFailure } from './instagram-webhook-status';
+
+export const INSTAGRAM_FACEBOOK_GRAPH_API_VERSION = 'v25.0';
+
+async function debugFacebookToken(
+  token: string,
+  appId: string,
+  secret: string,
+  signal: AbortSignal
+) {
+  const url = new URL(
+    `https://graph.facebook.com/${INSTAGRAM_FACEBOOK_GRAPH_API_VERSION}/debug_token`
+  );
+  url.searchParams.set('input_token', token);
+  // Meta requires input_token in the query. Keep this URL out of HTTP traces.
+  const response = await suppressTracing(() =>
+    fetch(url.toString(), {
+      headers: { Authorization: `Bearer ${appId}|${secret}` },
+      signal,
+      redirect: 'error',
+    })
+  );
+  if (!response.ok) return undefined;
+  const payload = await response.json();
+  return payload?.error ? undefined : payload?.data;
+}
+
+// Undefined means verification failed. Null means Meta explicitly reported no expiry.
+export async function getInstagramFacebookPageTokenExpiration(
+  token: string,
+  pageId: string
+): Promise<Date | null | undefined> {
+  const appId = process.env.FACEBOOK_APP_ID;
+  const secret = process.env.FACEBOOK_APP_SECRET;
+  if (!appId || !secret) return undefined;
+  try {
+    const data = await debugFacebookToken(
+      token,
+      appId,
+      secret,
+      AbortSignal.timeout(5_000)
+    );
+    if (
+      !data ||
+      data.error ||
+      data.is_valid !== true ||
+      data.type !== 'PAGE' ||
+      String(data.app_id) !== appId ||
+      (data.profile_id != null && String(data.profile_id) !== pageId)
+    ) {
+      return undefined;
+    }
+
+    const {
+      expires_at: expiresAt,
+      data_access_expires_at: dataAccessExpiresAt = 0,
+    } = data;
+    const now = Date.now() / 1000;
+    if (
+      [expiresAt, dataAccessExpiresAt].some(
+        (expiry) =>
+          !Number.isSafeInteger(expiry) || (expiry !== 0 && expiry <= now)
+      )
+    ) {
+      return undefined;
+    }
+
+    if (expiresAt === 0) return null;
+    const expiration = new Date(expiresAt * 1000);
+    return Number.isFinite(expiration.getTime()) ? expiration : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Read-only, no persistence/cache: verify the actual operational Page token.
  * Never return/log the debugger payload, request URL, token or fetch error.
@@ -19,22 +91,13 @@ async function privateReplyAuthorization(
   if (!appId || !secret) return 'VERIFICATION_UNAVAILABLE';
   try {
     const signal = AbortSignal.timeout(5_000);
-    const url = new URL(
-      `https://graph.facebook.com/${INSTAGRAM_FACEBOOK_GRAPH_API_VERSION}/debug_token`
+    const data = await debugFacebookToken(
+      integration.token,
+      appId,
+      secret,
+      signal
     );
-    url.searchParams.set('input_token', integration.token);
-    // Meta requires input_token in the query. Keep this URL out of HTTP traces.
-    const response = await suppressTracing(() =>
-      fetch(url.toString(), {
-        headers: { Authorization: `Bearer ${appId}|${secret}` },
-        signal,
-        redirect: 'error',
-      })
-    );
-    if (!response.ok) return 'VERIFICATION_UNAVAILABLE';
-    const payload = await response.json();
-    const data = payload?.data;
-    if (payload?.error || !data) return 'VERIFICATION_UNAVAILABLE';
+    if (!data) return 'VERIFICATION_UNAVAILABLE';
     if (isTemporaryInstagramGraphFailure(undefined, data.error?.is_transient)) {
       return 'VERIFICATION_UNAVAILABLE';
     }
